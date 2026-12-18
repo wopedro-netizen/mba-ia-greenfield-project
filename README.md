@@ -42,12 +42,12 @@ Contém os fundamentos visuais do StreamTube — tokens (cores, tipografia, espa
 O projeto é um monorepo baseado em containers Docker. Cada subprojeto sobe sua própria stack via `docker compose`.
 
 - **Frontend** (Next.js 16, App Router + React Server Components) — interface da plataforma. Segue o **modelo BFF**: o navegador nunca chama a API NestJS diretamente; todo tráfego passa por Route Handlers same-origin em `app/api/**`, que fazem proxy server-side para a API.
-- **API** (NestJS 11) — regras de negócio, autenticação (JWT + refresh token rotation), envio de e-mails e acesso ao banco.
-- **Database** (PostgreSQL 17) — usuários, canais e tokens de autenticação.
+- **API** (NestJS 11) — autenticação, upload multipart pré-assinado, consulta e entrega de vídeos.
+- **Database** (PostgreSQL 17) — usuários, canais, tokens de autenticação e vídeos.
 - **Email Service** (Mailpit) — captura os e-mails transacionais (confirmação de conta e recuperação de senha) em uma UI local.
-- **Video Worker** (FFmpeg) — processamento de vídeos *(planejado — Fase 03)*.
-- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails *(planejado — Fase 03)*.
-- **Message Queue** — fila de processamento de vídeos *(planejado — Fase 03)*.
+- **Video Worker** (FFmpeg/ffprobe) — extrai metadados e gera thumbnails em container separado.
+- **Object Storage** (S3/MinIO) — recebe multipart direto do cliente e entrega vídeo/thumbnail por URL pré-assinada.
+- **Message Queue** (BullMQ/Redis) — fila assíncrona `video-processing`.
 
 O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.mermaid`.
 
@@ -55,7 +55,7 @@ O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.me
 
 Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, rode as migrations e depois o frontend.
 
-### 1. Backend (NestJS + PostgreSQL + Mailpit)
+### 1. Backend (NestJS + PostgreSQL + Mailpit + Redis + MinIO + worker)
 
 ```bash
 cd nestjs-project
@@ -80,6 +80,9 @@ Serviços disponíveis:
 | API NestJS | http://localhost:3000 |
 | PostgreSQL | `localhost:5432` (db/user/senha: `streamtube`) |
 | Mailpit (UI de e-mails) | http://localhost:8025 |
+| Redis | rede interna do Compose |
+| MinIO (API / console) | http://localhost:9000 / http://localhost:9001 |
+| Video worker | processo interno do Compose |
 | Swagger (opcional) | http://localhost:3000/api/docs — habilite com `SWAGGER_ENABLED=true` |
 
 ### 2. Frontend (Next.js)
@@ -124,7 +127,7 @@ Sufixos: `*.test.ts(x)` (unitário), `*.integration.test.ts(x)` (Route Handlers 
 
 ## ✅ Funcionalidades implementadas
 
-**Fase 01 — Configuração base** e **Fase 02 — Autenticação** estão concluídas (backend + frontend).
+**Fase 01 — Configuração base**, **Fase 02 — Autenticação** (backend + frontend) e **Fase 03 — Upload e Processamento de Vídeos** (backend) estão concluídas.
 
 ### Autenticação (Fase 02)
 
@@ -150,6 +153,22 @@ Telas e Route Handlers BFF (`next-frontend`):
 - `app/api/auth/{signup,login,logout,forgot-password}` — proxy same-origin para a API.
 
 Segurança: senhas com **Argon2**, **JWT** com `JwtAuthGuard` global (opt-out via `@Public()`), **rotação de refresh token** com detecção de reuso, **rate limiting** (`ThrottlerGuard`) nos endpoints de auth, e sessão no navegador via **iron-session** (cookies HTTP-only).
+
+### Vídeos (Fase 03)
+
+Upload direto ao MinIO/S3 em partes para arquivos de até 10 GiB, pré-cadastro em `draft`, processamento assíncrono pelo worker FFmpeg, thumbnail, identificador público único, streaming com suporte a Range no storage e download.
+
+| Método & Rota | Descrição |
+|---------------|-----------|
+| `POST /videos` | Cria o rascunho e inicia o multipart |
+| `GET /videos/:publicId/upload` | Consulta partes enviadas para retomada |
+| `POST /videos/:publicId/upload/part-urls` | Gera URLs pré-assinadas das partes |
+| `POST /videos/:publicId/upload/complete` | Conclui o upload e enfileira o processamento |
+| `GET /videos/:publicId/status` | Consulta `draft`, `processing`, `ready` ou `error` |
+| `GET /videos/:publicId` | Metadados do vídeo pronto |
+| `GET /videos/:publicId/stream` | Redireciona para reprodução no storage |
+| `GET /videos/:publicId/download` | Redireciona para download |
+| `GET /videos/:publicId/thumbnail` | Redireciona para a thumbnail |
 
 ## 🛠️ Estrutura do Projeto
 

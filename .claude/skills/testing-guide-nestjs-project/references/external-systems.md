@@ -37,88 +37,47 @@ How each external system is handled in tests. These strategies were confirmed wi
 
 ---
 
-## Object Storage — Local Filesystem
+## Object Storage — Real MinIO (Docker)
 
-**Strategy:** Local filesystem storage in development and tests. S3 in production.
+**Strategy:** the real S3-compatible storage of `compose.yaml` (MinIO) in development and tests; Amazon S3 in production. Decided in `phase-03-videos/TD-02` — presigned URLs, multipart uploads and range requests cannot be exercised on a local filesystem adapter, so there is no such adapter.
 
 **Approach:**
-- The storage layer should use an abstraction (e.g., `StorageService` interface) that allows switching between local filesystem and S3
-- In tests, use the local filesystem adapter — no mocking needed
-- Use a temporary directory for test uploads: `os.tmpdir()` or a dedicated `test-uploads/` directory
-- Clean up test files in `afterAll`
+- Build `StorageService` from the real config: `new StorageService(storageConfig())`, or import `StorageModule` with `ConfigModule.forRoot({ isGlobal: true, load: [storageConfig] })`
+- Write test objects under the `test/` key prefix with random ids; no cleanup between tests is needed
+- Follow presigned URLs with `fetch` exactly as a browser would (`src/test/upload-helpers.ts`)
+- `test/setup-env.ts` makes the public endpoint equal to the internal one, because the tests run inside the Compose network
 
-**Setup pattern:**
 ```typescript
-// In test module setup
-{
-  provide: 'STORAGE_CONFIG',
-  useValue: {
-    driver: 'local',
-    basePath: path.join(os.tmpdir(), 'streamtube-test-uploads'),
-  },
-}
+const storage = new StorageService(storageConfig());
+const key = `test/${randomUUID()}/original`;
+await storage.putObject(key, Buffer.from('0123456789'), 'video/mp4');
+const url = await storage.presignPublicGet(key, { expiresInSeconds: 600 });
+
+const response = await fetch(url, { headers: { Range: 'bytes=2-5' } });
+expect(response.status).toBe(206);
 ```
 
-**Integration test:**
-```typescript
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
-
-describe('StorageService (integration)', () => {
-  const testDir = path.join(os.tmpdir(), 'streamtube-test-uploads');
-
-  afterAll(() => {
-    fs.rmSync(testDir, { recursive: true, force: true });
-  });
-
-  it('should upload and retrieve a file', async () => {
-    const buffer = Buffer.from('test content');
-    const key = await storageService.upload(buffer, 'test.txt');
-
-    const retrieved = await storageService.get(key);
-    expect(retrieved.toString()).toBe('test content');
-  });
-});
-```
+Media for processing tests is generated with FFmpeg at test time (`src/test/media-fixtures.ts`); no binary fixtures are committed.
 
 ---
 
-## Message Queue — Real (Docker)
+## Message Queue — BullMQ on Redis (Docker)
 
-**Strategy:** Real message broker in Docker. The specific technology is TBD per the architecture diagram (likely BullMQ with Redis or RabbitMQ).
+**Strategy:** the real Redis of `compose.yaml` (`phase-03-videos/TD-01`).
 
-**When the queue technology is chosen, configure:**
-- A queue broker service in `compose.yaml` (e.g., Redis for BullMQ, RabbitMQ for AMQP)
-- Test isolation: use dedicated test queues or clean queues between tests
-- For publisher tests: assert the job is enqueued with correct data
-- For consumer tests: submit a job and assert the processing outcome
+**Isolation:** `test/setup-env.ts` sets `QUEUE_PREFIX=streamtube-test`, so the `video-worker` container (default prefix) never takes test jobs. Suites call `queue.obliterate({ force: true })` in `beforeEach`.
 
-**Setup pattern (BullMQ example):**
-```typescript
-// In test module
-BullModule.forRoot({
-  connection: {
-    host: process.env.REDIS_HOST ?? 'localhost',
-    port: Number(process.env.REDIS_PORT ?? 6379),
-  },
-}),
-BullModule.registerQueue({ name: 'video-processing' }),
-```
+- **Producer tests:** import `QueueModule` + `VideoProcessingQueueModule`, then assert the job in Redis (`queue.getJob(videoId)`)
+- **Consumer tests:** boot the real `WorkerModule` with `Test.createTestingModule({ imports: [WorkerModule] })` and `await module.init()` (this starts the BullMQ worker), add a job, then poll the database with `waitFor` (`src/test/wait-for.ts`) until the video leaves `processing`
+- **E2E:** boot `WorkerModule` next to `AppModule`, so the HTTP flow is processed by the real consumer
 
 ```typescript
-describe('VideoService (integration - queue)', () => {
-  it('should enqueue a processing job on upload', async () => {
-    await videoService.upload(videoData);
-
-    const queue = module.get<Queue>(getQueueToken('video-processing'));
-    const jobs = await queue.getJobs(['waiting']);
-    expect(jobs).toHaveLength(1);
-    expect(jobs[0].data).toEqual(
-      expect.objectContaining({ videoId: expect.any(String) }),
-    );
-  });
-});
+await queue.add(PROCESS_VIDEO_JOB, { videoId }, { ...PROCESS_VIDEO_JOB_OPTIONS, jobId: videoId });
+const done = await waitFor(async () => {
+  const video = await repository.findOneByOrFail({ id: videoId });
+  return video.status === 'processing' ? null : video;
+}, 20000);
+expect(done.status).toBe('ready');
 ```
 
 ---

@@ -8,23 +8,33 @@ More info in the project overview: [docs/project-plan.md](docs/project-plan.md)
 
 ## Repository Structure
 
-This is a monorepo with two main areas:
+This is a monorepo with three main areas:
 
-- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for users, channels, videos, comments, etc.
+- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express) and the video worker (same codebase, entry point `src/worker.ts`). Contains modules for auth, users, channels, videos, storage and queue.
 - `docs/` — Project documentation, architecture diagrams, and planning.
-- `next-frontend/` (Next.js) — not yet initialized
+- `next-frontend/` — Web frontend (Next.js 16, React 19, Tailwind CSS 4). Has the auth screens and their BFF Route Handlers; video screens are not built yet. See `next-frontend/CLAUDE.md`.
 
 ## Architecture (C4 Container Diagram)
 
 See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
 
-- **Frontend** (Next.js) → calls API via REST, streams from Object Storage
-- **API** (Nest.js) → business rules, auth, reads/writes DB, uploads to storage, publishes jobs to queue, sends emails
-- **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
+- **Frontend** (Next.js) → calls API via REST, uploads video parts and streams straight from Object Storage through presigned URLs
+- **API** (Nest.js) → business rules, auth, reads/writes DB, signs storage URLs, publishes jobs to queue, sends emails. Video bytes never cross it
+- **Video Worker** (Nest.js standalone context + FFmpeg, Compose service `video-worker`) → consumes jobs from queue, extracts duration/metadata and the thumbnail, updates DB and storage
 - **Database** (PostgreSQL) → users, channels, videos, comments, likes
-- **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
+- **Object Storage** (S3-compatible: MinIO locally, Amazon S3 in production) → video files and thumbnails, in one private bucket
+- **Message Queue** (BullMQ on Redis) → video processing job queue
 - **Email Service** (SMTP) → account confirmation and password recovery
+
+## Video Upload and Processing (Phase 03)
+
+Decisions in `docs/decisions/technical-decisions-phase-03-videos.md`; plan and progress in `docs/phases/phase-03-videos/`.
+
+1. `POST /videos` creates the video as `draft` and opens an S3 multipart upload.
+2. The client gets presigned part URLs and sends the file (up to 10 GiB, 16 MiB parts) straight to the storage; `GET /videos/:publicId/upload` lists stored parts to resume.
+3. `POST /videos/:publicId/upload/complete` joins the parts, sets `processing` and enqueues the job `process-video`.
+4. The worker runs `ffprobe`/`ffmpeg` over a presigned URL and sets `ready` (duration, metadata, thumbnail) or `error` (with `processing_error`).
+5. Ready videos are public by their 11-character `public_id`: `stream`, `download` and `thumbnail` answer 302 to short-lived storage URLs, and the storage answers `Range` with 206.
 
 ## Docker Networking
 
@@ -32,10 +42,12 @@ This project runs entirely in Docker containers. When configuring connections be
 
 Inside a container, `localhost` refers to the container itself, not the host machine or other containers. Services communicate through the Docker Compose network using their service names (e.g., `db`, `nestjs-api`).
 
-- **Correct:** `DB_HOST=db` (the Compose service name)
+- **Correct:** `DB_HOST=db`, `REDIS_HOST=redis`, `STORAGE_ENDPOINT=http://minio:9000` (Compose service names)
 - **Wrong:** `DB_HOST=localhost`
 
 This applies to all environment variables, configuration files, and code that references service hosts.
+
+The one exception is `STORAGE_PUBLIC_ENDPOINT` (`http://localhost:9000` locally): it is the storage host as seen by **browsers on the host machine**. The API only writes it into presigned URLs and never connects to it. Tests set it to `STORAGE_ENDPOINT` (`test/setup-env.ts`) because they follow those URLs from inside the container.
 
 ## Working Principles
 

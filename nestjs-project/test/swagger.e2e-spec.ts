@@ -79,6 +79,32 @@ describe('Swagger endpoints (e2e)', () => {
       });
     });
 
+    it('GET /api/docs-json documents the video endpoints with their access rules', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/docs-json')
+        .expect(200);
+      const paths = res.body.paths as Record<
+        string,
+        Record<string, { security?: unknown[] }>
+      >;
+
+      expect(Object.keys(paths)).toEqual(
+        expect.arrayContaining([
+          '/videos',
+          '/videos/{publicId}/upload',
+          '/videos/{publicId}/upload/part-urls',
+          '/videos/{publicId}/upload/complete',
+          '/videos/{publicId}/status',
+          '/videos/{publicId}',
+          '/videos/{publicId}/stream',
+          '/videos/{publicId}/download',
+          '/videos/{publicId}/thumbnail',
+        ]),
+      );
+      expect(paths['/videos'].post.security).toEqual([{ 'access-token': [] }]);
+      expect(paths['/videos/{publicId}/stream'].get.security).toBeUndefined();
+    });
+
     it('GET /api/docs-yaml returns 200 with YAML content', async () => {
       const res = await request(app.getHttpServer())
         .get('/api/docs-yaml')

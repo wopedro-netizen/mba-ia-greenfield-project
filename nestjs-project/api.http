@@ -118,3 +118,60 @@ Content-Type: {{contentType}}
   "token": "{{resetToken}}",
   "new_password": "new-password123"
 }
+
+
+###
+# ─────────────────────────────────────────────
+# VÍDEOS — UPLOAD, PROCESSAMENTO E REPRODUÇÃO
+# O arquivo nunca passa pela API: cada parte vai direto para o storage (MinIO)
+# com PUT na URL pré-assinada. Exemplo com curl, para a parte 1:
+#   curl -X PUT --data-binary @parte-1.bin "<url da parte>"
+# ─────────────────────────────────────────────
+
+@videoId = {{createVideo.response.body.$.public_id}}
+
+### 1. Iniciar upload (cria o rascunho e abre o upload multipart)
+# @name createVideo
+POST {{baseUrl}}/videos
+Authorization: Bearer {{accessToken}}
+Content-Type: {{contentType}}
+
+{
+  "filename": "ferias.mp4",
+  "content_type": "video/mp4",
+  "size_bytes": 52428800
+}
+
+### 2. URLs pré-assinadas das partes (até 100 por chamada; cada parte tem `size_bytes` exatos)
+POST {{baseUrl}}/videos/{{videoId}}/upload/part-urls
+Authorization: Bearer {{accessToken}}
+Content-Type: {{contentType}}
+
+{
+  "part_numbers": [1, 2, 3, 4]
+}
+
+### 3. Partes já enviadas (para retomar um upload interrompido)
+GET {{baseUrl}}/videos/{{videoId}}/upload
+Authorization: Bearer {{accessToken}}
+
+### 4. Concluir o upload (junta as partes e agenda o processamento; pode ser repetido)
+POST {{baseUrl}}/videos/{{videoId}}/upload/complete
+Authorization: Bearer {{accessToken}}
+
+### 5. Status do processamento (draft → processing → ready | error)
+GET {{baseUrl}}/videos/{{videoId}}/status
+Authorization: Bearer {{accessToken}}
+
+### 6. Detalhes públicos do vídeo pronto (duração e metadados)
+GET {{baseUrl}}/videos/{{videoId}}
+
+### 7. Streaming: 302 para o storage, que responde Range com 206
+GET {{baseUrl}}/videos/{{videoId}}/stream
+Range: bytes=0-1048575
+
+### 8. Download com o nome original do arquivo
+GET {{baseUrl}}/videos/{{videoId}}/download
+
+### 9. Thumbnail gerada no processamento
+GET {{baseUrl}}/videos/{{videoId}}/thumbnail

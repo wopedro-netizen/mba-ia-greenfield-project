@@ -1,20 +1,27 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exportSpec } from './openapi-export';
 
-describe('exportSpec (integration)', () => {
+describe('npm run openapi:export (integration)', () => {
   let outputPath: string;
   let document: Record<string, unknown>;
 
-  beforeAll(async () => {
+  // Runs the real command: Jest compiles without the Swagger CLI plugin, so
+  // calling exportSpec() here would not show what the script exports.
+  beforeAll(() => {
     outputPath = join(tmpdir(), `openapi-test-${Date.now()}.json`);
-    await exportSpec(outputPath);
+    execFileSync('npm', ['run', 'openapi:export', '--', outputPath], {
+      cwd: join(__dirname, '..'),
+      stdio: 'pipe',
+    });
     document = JSON.parse(readFileSync(outputPath, 'utf-8')) as Record<
       string,
       unknown
     >;
-  }, 30_000);
+  }, 120_000);
+
+  afterAll(() => rmSync(outputPath, { force: true }));
 
   it('exports a valid OpenAPI 3.x document', () => {
     expect(document.openapi).toMatch(/^3\./);
@@ -47,6 +54,33 @@ describe('exportSpec (integration)', () => {
     const components = document.components as Record<string, unknown>;
     const schemas = components.schemas as Record<string, unknown>;
     expect(Object.keys(schemas).length).toBeGreaterThan(0);
+  });
+
+  it('fills in the request DTO schemas from class-validator', () => {
+    const { schemas } = document.components as {
+      schemas: Record<string, { properties: object; required?: string[] }>;
+    };
+
+    expect(schemas.CreateVideoDto.properties).toMatchObject({
+      filename: { type: 'string' },
+      content_type: { type: 'string' },
+      size_bytes: { type: 'number' },
+    });
+    expect(schemas.RegisterDto.properties).toMatchObject({
+      email: { type: 'string', format: 'email' },
+      password: { type: 'string', minLength: 8 },
+    });
+  });
+
+  it('exports no schema without properties', () => {
+    const { schemas } = document.components as {
+      schemas: Record<string, { properties?: object }>;
+    };
+    const empty = Object.keys(schemas).filter(
+      (name) => Object.keys(schemas[name].properties ?? {}).length === 0,
+    );
+
+    expect(empty).toEqual([]);
   });
 
   it('includes ApiErrorEnvelope schema with expected properties', () => {

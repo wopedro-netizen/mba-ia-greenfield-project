@@ -6,9 +6,12 @@ const requiredEnv = {
   DB_NAME: 'db',
   JWT_SECRET: 'secret',
   JWT_REFRESH_SECRET: 'refresh-secret',
+  STORAGE_ACCESS_KEY: 'key',
+  STORAGE_SECRET_KEY: 'secret',
+  STORAGE_BUCKET: 'bucket',
 };
 
-const validate = (env: Record<string, string>) =>
+const validate = (env: Record<string, string | undefined>) =>
   envValidationSchema.validate(
     { ...requiredEnv, ...env },
     { allowUnknown: true, abortEarly: false },
@@ -36,4 +39,26 @@ describe('envValidationSchema — SWAGGER_ENABLED', () => {
     expect(error).toBeUndefined();
     expect(value.SWAGGER_ENABLED).toBe('false');
   });
+});
+
+describe('envValidationSchema — storage and queue', () => {
+  it('should default storage and queue hosts to the Compose service names', () => {
+    const { value, error } = validate({});
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      STORAGE_ENDPOINT: 'http://minio:9000',
+      REDIS_HOST: 'redis',
+      REDIS_PORT: 6379,
+      QUEUE_PREFIX: 'streamtube',
+    });
+  });
+
+  it.each(['STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY', 'STORAGE_BUCKET'])(
+    'should require %s',
+    (name) => {
+      const { error } = validate({ [name]: undefined });
+      expect(error).toBeDefined();
+      expect(error!.message).toContain(name);
+    },
+  );
 });

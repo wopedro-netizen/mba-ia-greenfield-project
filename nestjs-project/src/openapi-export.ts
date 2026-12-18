@@ -10,6 +10,8 @@ export async function exportSpec(outputPath = 'openapi.json'): Promise<void> {
   await app.close();
 }
 
+// Run it from the compiled build (`npm run openapi:export`): only `nest build`
+// applies the Swagger CLI plugin, which fills in the request DTO schemas.
 if (require.main === module) {
-  void exportSpec();
+  void exportSpec(process.argv[2]);
 }
