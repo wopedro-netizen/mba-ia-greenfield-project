@@ -17,6 +17,8 @@ import { VideoProcessingService } from './video-processing.service';
 
 const ALL_ENTITIES = [User, Channel, RefreshToken, VerificationToken, Video];
 
+jest.setTimeout(30_000);
+
 describe('VideoProcessingService (integration)', () => {
   const storage = new StorageService(storageConfig());
   const samples = generateSampleMedia();

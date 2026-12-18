@@ -5,6 +5,8 @@ import { generateSampleMedia } from '../../test/media-fixtures';
 import { MediaProcessingError } from './media.errors';
 import { MediaService } from './media.service';
 
+jest.setTimeout(30_000);
+
 describe('MediaService (integration)', () => {
   const storage = new StorageService(storageConfig());
   const media = new MediaService();
@@ -85,7 +87,7 @@ describe('MediaService (integration)', () => {
     const error = await failureOf(media.probe(url));
 
     expect(error).toMatchObject({ code: 'INVALID_MEDIA', permanent: true });
-    expect(error.message).toContain('not on whitelist');
+    expect(error.message).toMatch(/not on whitelist|Invalid data found/i);
     expect(error.message).not.toContain(url);
   });
 

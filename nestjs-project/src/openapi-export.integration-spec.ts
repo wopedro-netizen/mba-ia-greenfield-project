@@ -11,10 +11,16 @@ describe('npm run openapi:export (integration)', () => {
   // calling exportSpec() here would not show what the script exports.
   beforeAll(() => {
     outputPath = join(tmpdir(), `openapi-test-${Date.now()}.json`);
-    execFileSync('npm', ['run', 'openapi:export', '--', outputPath], {
-      cwd: join(__dirname, '..'),
-      stdio: 'pipe',
-    });
+    const npmCli = process.env.npm_execpath;
+    if (!npmCli) throw new Error('npm_execpath is not available');
+    execFileSync(
+      process.execPath,
+      [npmCli, 'run', 'openapi:export', '--', outputPath],
+      {
+        cwd: join(__dirname, '..'),
+        stdio: 'pipe',
+      },
+    );
     document = JSON.parse(readFileSync(outputPath, 'utf-8')) as Record<
       string,
       unknown

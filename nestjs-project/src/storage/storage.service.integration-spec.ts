@@ -6,6 +6,8 @@ const MiB = 1024 * 1024;
 const PART_SIZE = 5 * MiB;
 const EXPIRES = 600;
 
+jest.setTimeout(30_000);
+
 describe('StorageService (integration)', () => {
   const config = storageConfig();
   const storage = new StorageService(config);

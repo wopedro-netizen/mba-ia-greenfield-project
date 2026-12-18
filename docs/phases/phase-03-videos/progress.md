@@ -5,11 +5,11 @@
 ## Revalidation on the delivery fork
 
 - Codex foundation ported through root and backend `AGENTS.md` files.
-- `npx tsc --noEmit`: passed.
-- `npm run lint`: passed.
-- Focused Phase 03 unit suite: 53/53 passed across 8 suites.
-- Compose model: parsed successfully with `podman-compose`; PostgreSQL, Redis, MinIO and Mailpit images start with the local cgroup workaround.
-- Full integration/e2e rerun pending on this workstation: the Podman VM does not forward published ports to Windows and its internal DNS cannot currently reach Docker Hub. This is an environment limitation; the standard Docker-compatible `compose.yaml` was not changed for Podman.
+- `npm test`: 245/245 passed across 43 suites against PostgreSQL, Redis, MinIO, Mailpit and FFmpeg.
+- `npm run test:e2e`: 66/66 passed across 4 suites.
+- `npx tsc --noEmit`, `npm run lint` and `npm run build`: passed.
+- Migrations: all 3 applied, including `CreateVideos1797292208429`.
+- Compose model: parsed successfully with `podman-compose`; the repository remains standard Docker Compose. Local validation used rootless Podman plus temporary SSH tunnels because this Podman Desktop installation did not relay its published ports to Windows.
 **SIs:** 10/10 completed
 
 ### SI-03.1 — Dependencies, Configuration Namespaces, and Compose Infrastructure

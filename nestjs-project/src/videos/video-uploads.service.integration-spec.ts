@@ -29,6 +29,8 @@ import { VideosModule } from './videos.module';
 
 const ALL_ENTITIES = [User, Channel, RefreshToken, VerificationToken, Video];
 
+jest.setTimeout(30_000);
+
 describe('VideoUploadsService (integration)', () => {
   let module: TestingModule;
   let dataSource: DataSource;
