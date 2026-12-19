@@ -1,5 +1,6 @@
 services:
   nestjs-api:
+    init: true
     build: 
       context: .
       dockerfile: Dockerfile.dev
@@ -23,10 +24,18 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     command: ["npm", "run", "start:worker:dev"]
+    init: true
     volumes:
       - .:/home/node/app
     # Retries while `npm install` has not run yet on a fresh clone
     restart: unless-stopped
+    stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[w]orker.ts' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
     depends_on:
       db:
         condition: service_healthy
@@ -43,6 +52,8 @@ services:
       - POSTGRES_USER=streamtube
       - POSTGRES_PASSWORD=streamtube
       - POSTGRES_DB=streamtube
+    volumes:
+      - db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U streamtube"]
       interval: 5s
@@ -88,5 +99,6 @@ services:
       retries: 10
 
 volumes:
+  db-data:
   redis-data:
   minio-data:

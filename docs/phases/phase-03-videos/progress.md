@@ -10,6 +10,14 @@
 - `npx tsc --noEmit`, `npm run lint` and `npm run build`: passed.
 - Migrations: all 3 applied, including `CreateVideos1797292208429`.
 - Compose model: parsed successfully with `podman-compose`; the repository remains standard Docker Compose. Local validation used rootless Podman plus temporary SSH tunnels because this Podman Desktop installation did not relay its published ports to Windows.
+
+## Final maintainability review
+
+- Added a Docker build context ignore file and reduced development image packages/cache.
+- Added init processes, worker health and graceful shutdown settings, and persistent PostgreSQL storage to Compose.
+- Updated compatible framework and runtime dependencies without changing the application architecture.
+- Final validation: 245/245 tests, 66/66 e2e tests, TypeScript, lint, build and Compose configuration passed.
+- Production dependency audit: no high or critical vulnerabilities; remaining moderate findings are in mail-template transitive dependencies and require breaking or forced upgrades.
 **SIs:** 10/10 completed
 
 ### SI-03.1 — Dependencies, Configuration Namespaces, and Compose Infrastructure
