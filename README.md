@@ -60,7 +60,10 @@ Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, r
 ```bash
 cd nestjs-project
 
-# Sobe API, banco e Mailpit
+# Crie a configuração local (somente na primeira vez)
+Copy-Item .env.example .env
+
+# Sobe API, banco, Redis, MinIO, Mailpit e o worker
 docker compose up -d
 
 # Instala dependências (apenas na primeira vez)
@@ -90,8 +93,8 @@ Serviços disponíveis:
 ```bash
 cd next-frontend
 
-# Garanta que o .env.local existe (veja .env.example)
-# API_URL aponta para o backend; SESSION_PASSWORD protege a sessão (iron-session)
+# Crie a configuração local (somente na primeira vez)
+Copy-Item .env.example .env.local
 
 docker compose up -d
 docker compose exec next-frontend npm install        # apenas na primeira vez
@@ -101,6 +104,24 @@ docker compose exec -d next-frontend npm run dev
 A aplicação ficará disponível em **http://localhost:3001**.
 
 > As stacks são separadas, então o frontend acessa o backend via `host.docker.internal:3000` (configurado em `next-frontend/.env.local` e no `extra_hosts` do compose).
+
+### Configuração local
+
+- `nestjs-project/.env` parte de `.env.example`; mantenha os segredos fora do Git.
+- `next-frontend/.env.local` parte de `.env.example`. `API_URL` é usado apenas no servidor pelo BFF e `SESSION_PASSWORD` deve ter ao menos 32 caracteres.
+- O MinIO Console em `http://localhost:9001` é uma ferramenta de desenvolvimento. Enviar um arquivo diretamente por ele **não** cria um vídeo na aplicação nem dispara o worker.
+
+### Validar o fluxo de vídeo
+
+A Fase 03 entrega o backend; as telas de upload e player pertencem a fases posteriores. Para validar o fluxo completo, habilite o Swagger com `SWAGGER_ENABLED=true` e use `http://localhost:3000/api/docs`:
+
+1. Autentique-se e crie o rascunho com `POST /videos`.
+2. Envie as partes diretamente ao MinIO pelas URLs retornadas por `POST /videos/:publicId/upload/part-urls`.
+3. Finalize em `POST /videos/:publicId/upload/complete`.
+4. Consulte `GET /videos/:publicId/status` até `ready`; o worker extrai metadados e gera a thumbnail.
+5. Valide `stream`, `download` e `thumbnail` pelas rotas públicas do vídeo pronto.
+
+O ciclo de vida é `draft → processing → ready | error`. O upload é multipart, retomável e não atravessa a API.
 
 ## 🧪 Testes
 
@@ -179,7 +200,8 @@ green-field-ia-project/
 │   ├── phases/                          # Planos e implementação por fase
 │   │   ├── phase-01-configuracao-base/
 │   │   ├── phase-02-auth/               # Auth (backend)
-│   │   └── phase-02-auth-frontend/      # Auth (frontend)
+│   │   ├── phase-02-auth-frontend/      # Auth (frontend)
+│   │   └── phase-03-videos/             # Upload e processamento de vídeos
 │   └── diagrams/
 │       └── software-arch.mermaid        # Diagrama de arquitetura (C4)
 ├── nestjs-project/                      # Backend API (NestJS 11)
@@ -187,12 +209,17 @@ green-field-ia-project/
 │   │   ├── auth/                        # Cadastro, login, JWT, refresh, reset de senha
 │   │   ├── users/                       # Entidade e serviço de usuários
 │   │   ├── channels/                    # Canal 1:1 por usuário (nickname do e-mail)
+│   │   ├── videos/                      # Upload, status, streaming e processamento
+│   │   ├── storage/                     # S3/MinIO e URLs pré-assinadas
+│   │   ├── queue/                       # Fila BullMQ/Redis
 │   │   ├── mail/                        # Envio de e-mails (templates Handlebars)
 │   │   ├── common/                      # Filtros, pipes e exceptions de domínio
 │   │   ├── config/                      # Configs namespaced (Joi)
 │   │   └── database/                    # data-source, migrations e seeds
+│   │   ├── worker.module.ts              # Aplicação do worker
+│   │   └── worker.ts                     # Bootstrap do worker
 │   ├── test/                            # Testes e2e
-│   ├── compose.yaml                     # Docker Compose (API + PostgreSQL + Mailpit)
+│   ├── compose.yaml                     # API + worker + PostgreSQL + Redis + MinIO + Mailpit
 │   └── Dockerfile.dev
 ├── next-frontend/                       # Frontend (Next.js 16, App Router)
 │   ├── app/                             # Rotas, layouts, páginas e Route Handlers BFF
@@ -214,7 +241,7 @@ green-field-ia-project/
 |------|-----------|--------|
 | **01** | Configuração Base do Projeto | ✅ Concluída |
 | **02** | Cadastro, Login e Gerenciamento de Conta | ✅ Concluída |
-| **03** | Upload e Processamento de Vídeos | ⏳ Planejada |
+| **03** | Upload e Processamento de Vídeos | ✅ Concluída (backend) |
 | **04** | Gerenciamento de Vídeos e Canal | ⏳ Planejada |
 | **05** | Página de Visualização do Vídeo | ⏳ Planejada |
 | **06** | Interações Sociais (Likes, Comentários, Inscrições) | ⏳ Planejada |
