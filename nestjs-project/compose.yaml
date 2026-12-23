@@ -88,6 +88,7 @@ services:
       - MINIO_ROOT_USER=${STORAGE_ACCESS_KEY:-streamtube}
       - MINIO_ROOT_PASSWORD=${STORAGE_SECRET_KEY:-streamtube-secret}
       - MINIO_DEFAULT_BUCKETS=${STORAGE_BUCKET:-streamtube}
+      - MINIO_BROWSER=on
       # Time a client has to resume an interrupted upload
       - MINIO_API_STALE_UPLOADS_EXPIRY=168h
     volumes:
